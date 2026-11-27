@@ -105,7 +105,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         menu.addItem(viewItem(header))
 
         connect(accessNotice.button, #selector(allowAccess))
-        accessNotice.text = "Needs Accessibility access"
+        accessNotice.text = "Needs Input Monitoring access"
         accessItem.view = accessNotice
         menu.addItem(accessItem)
 
@@ -134,7 +134,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
         header.toggle.state = settings.isEnabled ? .on : .off
         if !settings.isEnabled {
             header.statusText = "Off"
-        } else if !state.accessibilityGranted {
+        } else if !state.inputPermissionGranted {
             header.statusText = "Needs access"
         } else if state.isSleeping {
             header.statusText = "Quiet"
@@ -148,7 +148,7 @@ final class StatusMenuController: NSObject, NSMenuDelegate {
             let reasons = state.sleepReasons.joined(separator: ", ")
             sleepNotice.text = reasons.isEmpty ? "Sleeping" : "Sleeping · \(reasons)"
         }
-        accessItem.isHidden = state.accessibilityGranted
+        accessItem.isHidden = state.inputPermissionGranted
         sleepItem.isHidden = !state.isSleeping
         // Skipped while it matches, so a refresh never fights a drag.
         if abs(volume.doubleValue - settings.volume) > 0.0001 {

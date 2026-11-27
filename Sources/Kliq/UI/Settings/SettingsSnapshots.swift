@@ -28,13 +28,13 @@ enum SettingsSnapshots {
         controller.showSettings()
         try? await Task.sleep(for: .milliseconds(500))
         let state = controller.state
-        let granted = state.accessibilityGranted
+        let granted = state.inputPermissionGranted
         if let settings = window(titled: "Kliq Settings") {
             for page in SettingsPage.allCases {
                 await capturePage(page, in: settings, name: page.rawValue, directory: directory)
             }
             // Transient states the normal pass can't show.
-            state.accessibilityGranted = false
+            state.inputPermissionGranted = false
             state.isSleeping = true
             state.sleepReasons = ["microphone in use", "music playing"]
             state.hotKeyUnavailable = true
@@ -49,7 +49,7 @@ enum SettingsSnapshots {
         try? await Task.sleep(for: .milliseconds(500))
         if let onboarding = window(titled: "Welcome to Kliq") {
             await capture(onboarding, name: "onboarding-alt", in: directory)
-            state.accessibilityGranted = granted
+            state.inputPermissionGranted = granted
             await capture(onboarding, name: "onboarding", in: directory)
         }
     }

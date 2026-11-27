@@ -22,10 +22,12 @@ final class InputMonitor {
     private var threadRunLoop: CFRunLoop?
     private var startResult = false
     private let started = DispatchSemaphore(value: 0)
+    private let stopped = DispatchSemaphore(value: 0)
 
     @discardableResult
     func start() -> Bool {
         if isRunning { return true }
+        guard CGPreflightListenEventAccess() else { return false }
         let worker = Thread { [unowned self] in self.threadMain() }
         worker.name = "run.crafter.kliq.event-tap"
         worker.qualityOfService = .userInteractive
@@ -33,23 +35,35 @@ final class InputMonitor {
         worker.start()
         started.wait()
         isRunning = startResult
-        if !isRunning { thread = nil }
+        if !isRunning { stopped.wait(); thread = nil }
         return isRunning
     }
 
     func stop() {
         guard isRunning else { return }
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let source, let threadRunLoop { CFRunLoopRemoveSource(threadRunLoop, source, .commonModes) }
-        if let threadRunLoop { CFRunLoopStop(threadRunLoop) }
-        tap = nil
-        source = nil
+        if let threadRunLoop {
+            CFRunLoopPerformBlock(threadRunLoop, CFRunLoopMode.commonModes.rawValue) {
+                CFRunLoopStop(threadRunLoop)
+            }
+            CFRunLoopWakeUp(threadRunLoop)
+        }
+        stopped.wait()
         thread = nil
-        threadRunLoop = nil
         isRunning = false
     }
 
     private func threadMain() {
+        defer {
+            if let source { CFRunLoopRemoveSource(CFRunLoopGetCurrent(), source, .commonModes) }
+            if let tap {
+                CGEvent.tapEnable(tap: tap, enable: false)
+                CFMachPortInvalidate(tap)
+            }
+            tap = nil
+            source = nil
+            threadRunLoop = nil
+            stopped.signal()
+        }
         threadRunLoop = CFRunLoopGetCurrent()
         startResult = createTap()
         started.signal()
@@ -91,7 +105,7 @@ final class InputMonitor {
     private func handle(type: CGEventType, event: CGEvent) {
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if CGPreflightListenEventAccess(), let tap { CGEvent.tapEnable(tap: tap, enable: true) }
         case .keyDown:
             let code = event.getIntegerValueField(.keyboardEventKeycode)
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// First-run guide: grant Accessibility, pick a switch set, optionally launch at login.
+/// First-run guide: grant Input Monitoring, pick a switch set, optionally launch at login.
 struct OnboardingView: View {
     @Environment(AppState.self) private var state
     @Environment(AppController.self) private var controller
@@ -23,21 +23,21 @@ struct OnboardingView: View {
 
             SettingsForm {
                 step(number: 1, title: "Let Kliq hear keys and clicks") {
-                    Text("Kliq needs Accessibility access to notice key presses and mouse clicks. It never records what you type.")
+                    Text("Kliq needs Input Monitoring access to notice key presses and mouse clicks. It never records what you type.")
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
-                        StatusIndicator(text: state.accessibilityGranted ? "Allowed" : "Waiting for permission",
-                                        isOK: state.accessibilityGranted)
+                        StatusIndicator(text: state.inputPermissionGranted ? "Allowed" : "Waiting for permission",
+                                        isOK: state.inputPermissionGranted)
                         Spacer()
-                        if !state.accessibilityGranted {
-                            Button("Open System Settings") { controller.accessibility.openSystemSettings() }
-                            Button("Allow Access") { controller.requestAccessibility() }
+                        if !state.inputPermissionGranted {
+                            Button("Open System Settings") { controller.inputPermission.openSystemSettings() }
+                            Button("Allow Access") { controller.requestInputPermission() }
                                 .buttonStyle(.borderedProminent)
                         }
                     }
-                    if state.accessibilityStuck && !state.accessibilityGranted {
-                        AccessibilityResetRow()
+                    if state.inputPermissionStuck && !state.inputPermissionGranted {
+                        InputPermissionHelpRow()
                     }
                 }
 
@@ -59,7 +59,7 @@ struct OnboardingView: View {
                     .keyboardShortcut(.defaultAction)
                     .controlSize(.large)
                     .tint(Brand.accent)
-                    .disabled(!state.accessibilityGranted)
+                    .disabled(!state.inputPermissionGranted)
             }
             .padding(.horizontal, SettingsMetrics.pageInset)
             .padding(.vertical, 14)
@@ -85,20 +85,18 @@ struct OnboardingView: View {
     }
 }
 
-/// Shown when Allow Access doesn't lead to permission. macOS then holds an entry for an
-/// earlier build of Kliq that it won't apply and won't ask about again; resetting it
-/// brings the system prompt back.
-struct AccessibilityResetRow: View {
+/// Help for system-managed Input Monitoring grants.
+struct InputPermissionHelpRow: View {
     @Environment(AppController.self) private var controller
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("Still waiting? If Kliq already shows as on in System Settings, macOS is holding an older permission. Reset it, then allow Kliq when macOS asks.")
+            Text("Enable Kliq in Privacy & Security → Input Monitoring, then quit and reopen Kliq if macOS requests it. No other privacy permission is needed.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("Reset and Allow") { controller.resetAccessibility() }
+            Button("Open Settings") { controller.showInputPermissionHelp() }
         }
     }
 }

@@ -20,19 +20,19 @@ struct GeneralSettingsView: View {
                         .labelsHidden()
                         .toggleStyle(.switch)
                 }
-                if !state.accessibilityGranted {
+                if !state.inputPermissionGranted {
                     LabeledContent {
                         HStack(spacing: 8) {
-                            Button("Open System Settings") { controller.accessibility.openSystemSettings() }
-                            Button("Allow Access") { controller.requestAccessibility() }
+                            Button("Open System Settings") { controller.inputPermission.openSystemSettings() }
+                            Button("Allow Access") { controller.requestInputPermission() }
                                 .buttonStyle(.borderedProminent)
                         }
                     } label: {
-                        Text("Allow Accessibility access")
+                        Text("Allow Input Monitoring access")
                         Text("Kliq needs it to hear your keys.")
                     }
-                    if state.accessibilityStuck {
-                        AccessibilityResetRow()
+                    if state.inputPermissionStuck {
+                        InputPermissionHelpRow()
                     }
                 }
             }
@@ -51,11 +51,11 @@ struct GeneralSettingsView: View {
                 }
 
                 SettingsSection("Permissions") {
-                    LabeledContent("Accessibility") {
+                    LabeledContent("Input Monitoring") {
                         HStack(spacing: 12) {
-                            StatusIndicator(text: state.accessibilityGranted ? "Allowed" : "Not allowed",
-                                            isOK: state.accessibilityGranted)
-                            Button("Open System Settings") { controller.accessibility.openSystemSettings() }
+                            StatusIndicator(text: state.inputPermissionGranted ? "Allowed" : "Not allowed",
+                                            isOK: state.inputPermissionGranted)
+                            Button("Open System Settings") { controller.inputPermission.openSystemSettings() }
                         }
                     }
                     LabeledContent("Keyboard") {
@@ -74,14 +74,14 @@ struct GeneralSettingsView: View {
 
     private var statusTitle: String {
         if !settings.isEnabled { return "Kliq is off" }
-        if !state.accessibilityGranted { return "Kliq needs access" }
+        if !state.inputPermissionGranted { return "Kliq needs access" }
         if state.isSleeping { return QuietStatus.sentence(for: state.sleepReasons) }
         return "Kliq is on"
     }
 
     private var statusDetail: String? {
         if !settings.isEnabled { return nil }
-        if !state.accessibilityGranted { return "Finish setup to hear keys and clicks." }
+        if !state.inputPermissionGranted { return "Finish setup to hear keys and clicks." }
         if state.isSleeping { return "Sounds come back on their own." }
         guard let set = state.availableSets.first(where: { $0.name == state.currentSetName }) else { return nil }
         return "Playing \(set.displayName)"

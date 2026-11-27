@@ -32,13 +32,6 @@ final class SoundEngine {
         var toneRate: Float { exp2(max(-1, min(1, pitchShift)) * 3 / 12) }
     }
 
-    enum Played {
-        case key(code: Int, down: Bool)
-        case modifier(down: Bool)
-        case ding
-        case click(down: Bool)
-    }
-
     /// Players connect straight to the mixer. Pitch variation and tone are baked into
     /// the scheduled buffer (see `repitched` and `tilted`) instead of a varispeed or EQ
     /// unit per voice, which would process silence continuously and cost CPU while idle.
@@ -81,7 +74,6 @@ final class SoundEngine {
 
     private static let effectNames = ["ding", "click", "left-down", "left-up", "right-down", "right-up"]
 
-    var onPlayed: (@Sendable (Played) -> Void)?
 
     private let engine = AVAudioEngine()
     private let format = AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 2)!
@@ -307,7 +299,6 @@ final class SoundEngine {
             playKey(keyCode, down: true, cfg, snapshot)
             if cfg.dingOnReturn, KeyMapper.isReturn(keyCode), let ding = snapshot.effect(["ding"]) {
                 playEffect(ding, gain: cfg.effectsGain, pitch: 1)
-                onPlayed?(.ding)
             }
 
         case .keyUp(let keyCode):
@@ -315,23 +306,22 @@ final class SoundEngine {
 
         case .modifierDown(let keyCode):
             guard cfg.audibleModifiers else { return }
-            playKey(keyCode, down: true, cfg, snapshot, report: .modifier(down: true))
+            playKey(keyCode, down: true, cfg, snapshot)
             if keyCode == KeyMapper.capsLockKeyCode {
                 DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.07) { [weak self] in
-                    self?.playKey(keyCode, down: false, cfg, snapshot, report: .modifier(down: false))
+                    self?.playKey(keyCode, down: false, cfg, snapshot)
                 }
             }
 
         case .modifierUp(let keyCode):
             guard cfg.audibleModifiers else { return }
-            playKey(keyCode, down: false, cfg, snapshot, report: .modifier(down: false))
+            playKey(keyCode, down: false, cfg, snapshot)
 
         case .mouseDown(let button):
             guard cfg.mouseClicks else { return }
             let names = button == 1 ? ["right-down", "left-down", "click"] : ["left-down", "click"]
             guard let buffer = snapshot.effect(names) else { return }
             playEffect(buffer, gain: cfg.effectsGain, pitch: 1)
-            onPlayed?(.click(down: true))
 
         case .mouseUp(let button):
             guard cfg.mouseClicks else { return }
@@ -343,19 +333,17 @@ final class SoundEngine {
             } else {
                 return
             }
-            onPlayed?(.click(down: false))
         }
     }
 
     // MARK: Playback
 
-    private func playKey(_ keyCode: Int64, down: Bool, _ cfg: Config, _ snapshot: Bank, report: Played? = nil) {
+    private func playKey(_ keyCode: Int64, down: Bool, _ cfg: Config, _ snapshot: Bank) {
         let code = KeyMapper.scanCode(for: keyCode)
         guard let buffer = snapshot.buffer(forScanCode: code, down: down) else { return }
         let variation: Float = cfg.pitchVariation ? Float.random(in: 0.95...1.05) : 1
         let pan: Float = cfg.stereoPanning ? KeyMapper.pan(forScanCode: code) : 0
         play(buffer, on: nextVoice(), gain: 1, pitch: variation * cfg.toneRate, pan: pan, brightness: cfg.brightness)
-        onPlayed?(report ?? .key(code: code, down: down))
     }
 
     private func playEffect(_ buffer: AVAudioPCMBuffer, gain: Float, pitch: Float) {
@@ -390,7 +378,7 @@ final class SoundEngine {
                 }
             }
             let ms = Double(DispatchTime.now().uptimeNanoseconds - began.uptimeNanoseconds) / 1_000_000
-            log.debug("Engine started in \(ms, format: .fixed(precision: 1)) ms")
+            _ = ms // No activity timestamps are logged.
         }
         schedulePause()
         return true
@@ -401,7 +389,7 @@ final class SoundEngine {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.engine.isRunning else { return }
             self.engine.pause()
-            self.log.debug("Engine paused after idle")
+
         }
         pauseWork = work
         audioQueue.asyncAfter(deadline: .now() + Self.idlePause, execute: work)

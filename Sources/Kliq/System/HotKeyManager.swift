@@ -1,7 +1,7 @@
 import Carbon
 import Foundation
 
-/// Global hotkey via Carbon's RegisterEventHotKey (works without Accessibility permission).
+/// Global hotkey via Carbon's RegisterEventHotKey (works without Input Monitoring permission).
 final class HotKeyManager {
     typealias Combo = (keyCode: UInt32, modifiers: UInt32)
 

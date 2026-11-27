@@ -1,36 +1,56 @@
-![Kliq](site/og.png)
+# Kliq — local Input Monitoring edition
 
-# Kliq
+Based on [Crafter Station/Kliq](https://github.com/crafter-station/kliq), upstream commit `82409b253ab090d150d5d4bcb401ff300a36edba`.
+Original design and implementation © 2026 Crafter Station; sound design by Cris. MIT licensed (see LICENSE).
 
-Mechanical keyboard sounds for every keystroke and click, as a macOS menu bar app.
-Free and open source. Native Swift, SwiftUI and AppKit, no third-party dependencies.
+Native Swift, SwiftUI and AppKit menu bar app. No third-party dependencies or network requests.
+The original seven sound profiles, keyboard press/release sounds, modifiers, repeat filtering,
+mouse and trackpad click sounds, output selection, hotkey, tone controls and sleep triggers remain.
+Trackpad gestures/scroll sounds were not present upstream and are not added.
 
-**[kliq.crafter.run](https://kliq.crafter.run)**
+## Permissions and privacy
 
-Seven recorded sound profiles ship with the app: hover to audition, click to choose,
-and start typing.
-It goes quiet automatically during calls.
+- Only **Input Monitoring** is needed for global keyboard/click sounds. Click **Allow Access** in the welcome window.
+- Uses `CGPreflightListenEventAccess()` / `CGRequestListenEventAccess()` and a passive `.listenOnly` session `CGEventTap`.
+- No Accessibility permission, Full Disk Access, System & App Protection Override, Apple Events, microphone/camera capture or screen capture.
+- Notifications and launch at login are optional, user-enabled features.
+- No text decoding, input recording, event history, counters, profile usage analytics or telemetry. The Stats page explains this policy.
+- Key codes are transiently mapped to bundled sounds; only app preferences, including the user-configured shortcut, are saved locally.
+- No quarantine removal, TCC editing/reset, private translocation API, or security bypass.
+- Secure Input/password fields may suppress events. Kliq respects this and does not attempt a fallback.
+- If macOS refuses the passive tap, Kliq shows an error and does not request broader access.
 
-## Install
+## Build and run
 
-Download [Kliq.dmg](https://github.com/crafter-station/kliq/releases/latest/download/Kliq.dmg)
-from the latest [release](https://github.com/crafter-station/kliq/releases), open it
-and drag Kliq to Applications. Builds are signed with a Developer ID and notarized by
-Apple, and run on Apple silicon and Intel with macOS 15 or later.
+Requires Xcode / Swift with macOS SDK 15 or later. Validated on Apple Silicon, macOS 27.3 (26C5047e), using Swift 6.4.2 and SDK 27.2.
 
-On first launch Kliq asks for the Accessibility permission, which it needs to notice
-key presses in other apps. It only listens: it never records, stores or changes what
-you type, and it makes no network requests.
+```sh
+BUILD_SYSTEM=native CODESIGN_IDENTITY=- ./build.sh
+open build/Kliq.app
+```
 
-## Features
+The installed beta toolchain stalled in the default `swiftbuild` SDK stat cache.
+`BUILD_SYSTEM=native` selects the still-supported (deprecated) SwiftPM engine to avoid that toolchain issue; the app runtime is unchanged.
+The default remains `swiftbuild` for newer toolchains.
 
-- Global key down / key up sounds through a listen-only `CGEvent` tap on its own thread
-- 24-voice polyphonic engine on `AVAudioEngine`, per-key pitch variation and stereo panning
-- Seven recorded sound profiles with hover previews, pitch and brightness controls, and a choice of output device
-- Mouse click sounds, typewriter ding on Return, audible modifier keys, key-repeat filtering
-- Sleep triggers: microphone in use by another app, camera in use, Music or Spotify playing
-- Global toggle hotkey (default ⌃⌥K), launch at login, usage stats with favorite switch
-- Settings window (General, Sound, Sleep, Stats, About) and a first-run guide
+Default builds are **arm64**. `UNIVERSAL=1` explicitly adds Intel support.
+`./script/build_and_run.sh --verify` builds, launches the bundle and checks the process.
+The local build uses ad-hoc signing with hardened runtime and an empty entitlements dictionary;
+it is not Developer ID notarized. Do not disable Gatekeeper or other protections.
+Rebuilds may require re-enabling Input Monitoring because the code signature changes.
+Use a stable signing identity via `CODESIGN_IDENTITY` if you have one.
+
+## Architecture
+
+- `App/`: lifecycle, observable state and preferences, subsystem wiring.
+- `Input/`: Input Monitoring permission lifecycle and a passive tap on a dedicated thread.
+- `Audio/`: 24-voice AVAudioEngine, key-to-sample mapping, bundled sound discovery.
+- `Sleep/`: local CoreAudio/CoreMediaIO activity flags, Music/Spotify playback notifications. No audio/video acquisition or automation.
+- `System/`: Carbon shortcut, output routing, optional login item and notifications.
+- `UI/`: original SwiftUI settings/onboarding and AppKit status menu.
+- `Stats/`: inert placeholder only; there is no event analytics pipeline.
+
+`python3 script/audit_privacy.py` checks the privacy boundary, license and sound integrity against upstream.
 
 ## Sound sets
 
@@ -59,98 +79,3 @@ the whole keyboard. Top-level effect files are also loaded: `ding` (Return),
 Sound design by Cris. Seven recorded profiles ship with the app: Cherry, DSA, KAT,
 MT3, OEM, SA, and XDA. Their per-key press and release samples, along with the bundled
 mouse and Return effects, are WAV files. These are the complete product sound library.
-
-## Build from source
-
-```
-./build.sh
-open build/Kliq.app
-```
-
-Or `make build` / `make run`. `make help` lists every shortcut (build, dmg,
-release, web-sounds, icon, og, dmg-background, diagnose, clean) wrapping the
-scripts below.
-
-Requires macOS 15 and Xcode 26 (or a matching Swift toolchain). The script compiles
-with `swift build`, assembles `build/Kliq.app`, and signs it with the hardened runtime.
-
-macOS ties the Accessibility grant to the code signature, so `build.sh` signs with
-the same Developer ID as releases when it's in your keychain (falling back to an
-Apple Development identity). That keeps the permission working across rebuilds and
-releases; switching identities makes an existing grant silently stop applying.
-Override it, or force ad-hoc signing, with:
-
-```
-CODESIGN_IDENTITY="Apple Development: Your Name (TEAMID)" ./build.sh
-CODESIGN_IDENTITY="-" ./build.sh
-```
-
-If key presses stop making sound after a rebuild, the grant went stale. Reset it
-and relaunch:
-
-```
-tccutil reset Accessibility run.crafter.kliq
-```
-
-## Releasing
-
-`release.sh` builds a universal binary, signs it with a Developer ID, packages a
-DMG, notarizes and staples it, and prints its SHA-256. It refuses to run if
-`Resources/` has anything that is not committed, so a release contains exactly what
-is in this repository. The DMG is always named `Kliq.dmg`, so the
-`releases/latest/download/Kliq.dmg` link on the website keeps working.
-
-The DMG opens as a drag-to-Applications window. `Tools/make_dmg.sh` builds it with
-[dmgbuild](https://github.com/dmgbuild/dmgbuild) (run through `uv`, so nothing to
-install) over `Resources/DMGBackground.tiff`, which `make dmg-background` renders
-from `Tools/dmg.html`. `make dmg` builds an unnotarized copy to preview the window.
-
-```
-# once: store notarization credentials in the keychain, using an App Store
-# Connect API key (Users and Access → Integrations → Team Keys, Developer role)
-xcrun notarytool store-credentials kliq-notary \
-  --key AuthKey_<KEYID>.p8 --key-id <KEYID> --issuer <issuer-uuid>
-
-./release.sh 0.0.1
-gh release create v0.0.1 build/Kliq.dmg --title "Kliq 0.0.1" --generate-notes
-```
-
-## Layout
-
-```
-Sources/Kliq/
-  App/      entry point, AppController (wiring), Settings, AppState
-  Audio/    SoundEngine, SoundSet + SoundLibrary, KeyMapper
-  Input/    InputMonitor (event tap), AccessibilityManager
-  Sleep/    SleepManager and the Microphone, Camera, NowPlaying monitors
-  System/   HotKeyManager (Carbon), LaunchAtLogin (SMAppService)
-  Stats/    StatsManager
-  UI/       StatusMenuController and MenuBar/ (menu bar menu), Settings/ (settings
-            window), OnboardingView, Components/ (KliqLogo, set badges, keycaps)
-Tools/      gen_sounds.py, make_web_sounds.py, render_icon.sh, diagnose_triggers.swift
-Resources/  Info.plist, Kliq.entitlements, AppIcon.svg + AppIcon.icns, Sounds/
-site/       kliq.crafter.run, a static page deployed on Vercel
-```
-
-## Troubleshooting
-
-The app logs its state under the subsystem `run.crafter.kliq`. Watch it live while
-launching:
-
-```
-/usr/bin/log stream --predicate 'subsystem == "run.crafter.kliq"' --level debug --style compact
-```
-
-A healthy launch reports the audio engine starting, Accessibility trusted, the
-event tap starting, the set loading with its sample count, and the first input
-event once you type.
-
-To see what the sleep triggers currently detect:
-
-```
-swift Tools/diagnose_triggers.swift
-```
-
-## License
-
-MIT © Crafter Station. See [LICENSE](LICENSE).

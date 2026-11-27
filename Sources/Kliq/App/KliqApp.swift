@@ -56,8 +56,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if NSApp.applicationIconImage == nil || Bundle.main.bundleURL.pathExtension != "app" {
             NSApp.applicationIconImage = NSImage(systemSymbolName: "keyboard.fill", accessibilityDescription: "Kliq")
         }
-        // Moving opens the copy in Applications and quits this one, so don't start anything here.
-        if InstallLocation.isOutsideApplications, InstallLocation.offerMove() { return }
         let controller = AppController()
         self.controller = controller
         controller.start()

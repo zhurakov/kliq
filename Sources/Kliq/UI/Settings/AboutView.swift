@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 
 struct AboutView: View {
-    @Environment(\.openURL) private var openURL
 
     private var version: String {
         let short = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
@@ -38,14 +37,10 @@ struct AboutView: View {
                 feature("Open source", symbol: "chevron.left.forwardslash.chevron.right")
             }
             .padding(.top, 20)
-            // A plain button rather than Link, which always draws in the system link color.
-            Button { openURL(URL(string: "https://kliq.crafter.run")!) } label: {
-                Label("kliq.crafter.run", systemImage: "arrow.up.right")
-            }
-            .buttonStyle(.bordered)
-            .pointerStyle(.link)
-            .accessibilityAddTraits(.isLink)
-            .padding(.top, 22)
+            Label("Crafter Station · Sound design by Cris", systemImage: "heart")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.top, 22)
             Text("Free and open source · MIT License")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)

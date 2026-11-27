@@ -9,7 +9,7 @@ final class AppController {
     let settings = Settings.shared
     let state = AppState()
     let stats = StatsManager()
-    let accessibility = AccessibilityManager()
+    let inputPermission = InputPermissionManager()
     let engine = SoundEngine()
     let sleep = SleepManager()
     let outputDevices = AudioOutputDevices()
@@ -18,14 +18,13 @@ final class AppController {
     @ObservationIgnored private let hotKey = HotKeyManager()
     @ObservationIgnored private let notifier = Notifier()
     @ObservationIgnored private var recordingHotKey = false
-    @ObservationIgnored private var accessibilityRequests = 0
+    @ObservationIgnored private var inputPermissionRequests = 0
     @ObservationIgnored private var statusMenu: StatusMenuController?
     @ObservationIgnored private var settingsWindow: HostedWindowController?
     @ObservationIgnored private var onboardingWindow: HostedWindowController?
     @ObservationIgnored private var loadedSetName: String?
     @ObservationIgnored private var previewWhenLoaded = false
     @ObservationIgnored private let log = Logger(subsystem: "run.crafter.kliq", category: "app")
-    @ObservationIgnored private let firstEventSeen = OSAllocatedUnfairLock(initialState: false)
 
     /// The default bundled profile, chosen until the user picks another one.
     private static let defaultSetName = "Cherry"
@@ -40,29 +39,23 @@ final class AppController {
             log.error("Audio engine failed to start; it retries on the next sound")
         }
 
-        engine.onPlayed = { [weak self] played in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.stats.record(played, setName: self.state.currentSetName)
-            }
-        }
         sleep.onChange = { [weak self] in self?.sleepStateChanged() }
         hotKey.onPressed = { [weak self] in self?.toggleEnabled() }
-        accessibility.onChange = { [weak self] trusted in self?.accessibilityChanged(trusted) }
+        inputPermission.onChange = { [weak self] trusted in self?.inputPermissionChanged(trusted) }
         notifier.onDeniedChange = { [weak self] denied in
             guard let self else { return }
             self.state.notificationsDenied = denied && self.settings.notifyOnSleepChange
         }
 
-        state.accessibilityGranted = accessibility.isTrusted
-        log.notice("Accessibility trusted at launch: \(self.accessibility.isTrusted)")
-        accessibility.startPolling()
+        state.inputPermissionGranted = inputPermission.isTrusted
+        log.notice("Input Monitoring trusted at launch: \(self.inputPermission.isTrusted)")
+        inputPermission.startPolling()
         outputDevices.start()
         rescanSets()
         statusMenu = StatusMenuController(controller: self)
         bindSettings()
 
-        if accessibility.isTrusted {
+        if inputPermission.isTrusted {
             startInputMonitoring()
             if !settings.hasCompletedOnboarding { showOnboarding() }
         } else {
@@ -71,11 +64,10 @@ final class AppController {
     }
 
     func shutdown() {
-        stats.flush()
         input.stop()
         sleep.stopAll()
         hotKey.unregister()
-        accessibility.stopPolling()
+        inputPermission.stopPolling()
         engine.stop()
     }
 
@@ -121,28 +113,26 @@ final class AppController {
         notifier.requestAuthorization()
     }
 
-    /// Asks for Accessibility. A second click, or six seconds without permission,
-    /// brings up the reset option: macOS may be holding an entry for an earlier build
-    /// of Kliq that it neither applies nor asks about again.
-    func requestAccessibility() {
-        accessibilityRequests += 1
-        accessibility.requestAccess()
-        if accessibilityRequests >= 2 {
-            state.accessibilityStuck = !accessibility.isTrusted
+    /// Prompts only in response to an explicit user action.
+    func requestInputPermission() {
+        inputPermissionRequests += 1
+        inputPermission.requestAccess()
+        if inputPermissionRequests >= 2 {
+            state.inputPermissionStuck = !inputPermission.isTrusted
             return
         }
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(6))
-            guard let self, !self.accessibility.isTrusted else { return }
-            self.state.accessibilityStuck = true
+            guard let self, !self.inputPermission.isTrusted else { return }
+            self.state.inputPermissionStuck = true
         }
     }
 
-    /// Clears Kliq's Accessibility entry and asks again.
-    func resetAccessibility() {
-        state.accessibilityStuck = false
-        accessibilityRequests = 0
-        accessibility.resetAndRequest()
+    /// Opens the system-managed grant without modifying TCC.
+    func showInputPermissionHelp() {
+        state.inputPermissionStuck = false
+        inputPermissionRequests = 0
+        inputPermission.openSystemSettings()
     }
 
     func rescanSets() {
@@ -206,7 +196,6 @@ final class AppController {
         let sleeping = state.isSleeping
         let sleepGain = Float(settings.sleepVolume)
         engine.masterVolume = Float(settings.volume) * (sleeping ? sleepGain : 1)
-        log.debug("Playback config: enabled=\(self.settings.isEnabled) sleeping=\(sleeping) volume=\(self.settings.volume)")
         engine.update(config: SoundEngine.Config(
             enabled: settings.isEnabled,
             muted: sleeping && settings.sleepVolume <= 0.001,
@@ -235,9 +224,6 @@ final class AppController {
         guard !recordingHotKey else { return }
         let registered = hotKey.configure(combo.map { ($0.keyCode, $0.modifiers) })
         state.hotKeyUnavailable = combo != nil && !registered
-        if let combo, !registered {
-            log.error("Shortcut \(combo.label, privacy: .public) could not be registered")
-        }
     }
 
     private func applyOutputDevice() {
@@ -279,17 +265,16 @@ final class AppController {
     private func sleepStateChanged() {
         state.isSleeping = sleep.isSleeping
         state.sleepReasons = sleep.reasons
-        log.notice("Sleep state: \(self.sleep.isSleeping) reasons: \(self.sleep.reasons.joined(separator: ", "), privacy: .public)")
         notifier.sleepChanged(sleeping: sleep.isSleeping, reasons: sleep.reasons)
     }
 
-    private func accessibilityChanged(_ trusted: Bool) {
-        state.accessibilityGranted = trusted
+    private func inputPermissionChanged(_ trusted: Bool) {
+        state.inputPermissionGranted = trusted
         if trusted {
-            state.accessibilityStuck = false
-            accessibilityRequests = 0
+            state.inputPermissionStuck = false
+            inputPermissionRequests = 0
         }
-        log.notice("Accessibility trust changed: \(trusted)")
+        log.notice("Input Monitoring trust changed: \(trusted)")
         if trusted {
             startInputMonitoring()
         } else {
@@ -301,19 +286,12 @@ final class AppController {
     private func startInputMonitoring() {
         guard !input.isRunning else { return }
         let engine = self.engine
-        let log = self.log
-        let firstEventSeen = self.firstEventSeen
-        input.handler = { event in
-            if firstEventSeen.withLock({ seen in defer { seen = true }; return !seen }) {
-                log.notice("First input event received by the tap")
-            }
-            engine.handle(event)
-        }
+        input.handler = { event in engine.handle(event) }
         let ok = input.start()
         state.inputMonitoringActive = ok
         log.notice("Event tap start: \(ok)")
         if !ok {
-            state.statusMessage = "Kliq can't listen for key presses. Check that Kliq is turned on in System Settings → Privacy & Security → Accessibility."
+            state.statusMessage = "Kliq can't listen for key presses. Check that Kliq is turned on in System Settings → Privacy & Security → Input Monitoring."
         }
     }
 }

@@ -19,13 +19,13 @@ enum MenuSnapshots {
 
     private static func run(controller: AppController, menu: StatusMenuController, directory: URL) async {
         try? await Task.sleep(for: .milliseconds(800))
-        // An unsigned debug binary has no Accessibility access, so the welcome guide opens.
+        // An unsigned debug binary has no Input Monitoring access, so the welcome guide opens.
         for window in NSApp.windows where window.title == "Welcome to Kliq" { window.orderOut(nil) }
         let state = controller.state
         let settings = controller.settings
         let wasEnabled = settings.isEnabled
 
-        state.accessibilityGranted = true
+        state.inputPermissionGranted = true
         await capture(menu, name: "menu", in: directory)
 
         // Sleep starts while the menu is open, and a second reason wraps the line, so this
@@ -39,7 +39,7 @@ enum MenuSnapshots {
         state.isSleeping = false
         state.sleepReasons = []
 
-        state.accessibilityGranted = false
+        state.inputPermissionGranted = false
         settings.isEnabled = false
         await capture(menu, name: "menu-off", in: directory)
         settings.isEnabled = wasEnabled

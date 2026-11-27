@@ -8,7 +8,7 @@
 #
 # For a notarized DMG to distribute, use ./release.sh, which calls this script.
 #
-# Note on Accessibility permission: macOS ties the grant to the code signature.
+# Note on Input Monitoring permission: macOS ties the grant to the code signature.
 # With ad-hoc signing every rebuild produces a new signature, so you will be asked
 # to re-grant permission after each build. Signing with a real identity avoids that.
 set -euo pipefail
@@ -16,7 +16,11 @@ cd "$(dirname "$0")"
 
 APP_NAME="Kliq"
 CONFIG="${CONFIG:-release}"
+BUILD_SYSTEM="${BUILD_SYSTEM:-swiftbuild}"
 BUILD_DIR="build"
+# Keep compiler caches local and build without fetching any dependencies.
+export CLANG_MODULE_CACHE_PATH="$PWD/.build/ModuleCache"
+export SWIFTPM_MODULECACHE_OVERRIDE="$CLANG_MODULE_CACHE_PATH"
 APP="$BUILD_DIR/$APP_NAME.app"
 
 # Keep the product library exact. This guards both local builds and releases from
@@ -53,7 +57,7 @@ if [ "$ACTUAL_EFFECT_FILES" != "$EXPECTED_EFFECT_FILES" ]; then
   echo "the bundled effects do not match the definitive sound library" >&2
   exit 1
 fi
-# macOS ties the Accessibility grant to the signature, so sign local builds with the
+# macOS ties the Input Monitoring grant to the signature, so sign local builds with the
 # same Developer ID that releases use when it's in the keychain; switching between
 # identities makes an existing grant stop applying. Falls back to an Apple
 # Development identity. Override with CODESIGN_IDENTITY, or set it to "-" for ad-hoc.
@@ -65,11 +69,11 @@ fi
 IDENTITY="${CODESIGN_IDENTITY:--}"
 
 # UNIVERSAL=1 builds one binary for Apple silicon and Intel (release.sh sets it).
-ARCH_FLAGS=""
+ARCH_FLAGS="--arch arm64"
 [ "${UNIVERSAL:-0}" = "1" ] && ARCH_FLAGS="--arch arm64 --arch x86_64"
-echo "▸ swift build ($CONFIG${ARCH_FLAGS:+, universal})"
-swift build -c "$CONFIG" --product "$APP_NAME" $ARCH_FLAGS
-BIN="$(swift build -c "$CONFIG" --product "$APP_NAME" $ARCH_FLAGS --show-bin-path)/$APP_NAME"
+echo "▸ swift build ($CONFIG, $ARCH_FLAGS)"
+swift build --build-system "$BUILD_SYSTEM" -c "$CONFIG" --product "$APP_NAME" $ARCH_FLAGS
+BIN="$(swift build --build-system "$BUILD_SYSTEM" -c "$CONFIG" --product "$APP_NAME" $ARCH_FLAGS --show-bin-path)/$APP_NAME"
 [ -x "$BIN" ] || { echo "build failed: $BIN missing" >&2; exit 1; }
 
 echo "▸ assembling $APP"
@@ -84,6 +88,7 @@ cp -R Resources/Sounds "$APP/Contents/Resources/Sounds"
 
 # The icon is drawn in Resources/AppIcon.svg and rendered by Tools/render_icon.sh;
 # the rendered .icns is committed, so building needs no browser.
+cp LICENSE "$APP/Contents/Resources/LICENSE"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # Hardened runtime on every build so local builds behave like notarized ones.
